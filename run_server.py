@@ -18,6 +18,21 @@ STATIC_CACHE_EXTENSIONS = (
 )
 NO_CACHE_EXTENSIONS = ('.html', '.json')
 
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+PERMISSIONS_POLICY = "camera=(self), microphone=(), geolocation=(), payment=()"
+
 logger = logging.getLogger('silkguard.server')
 
 
@@ -67,6 +82,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
+        self.send_header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+        self.send_header('Permissions-Policy', PERMISSIONS_POLICY)
         self.send_header('Cache-Control', get_cache_control(self.path))
         super().end_headers()
 

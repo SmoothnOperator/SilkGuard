@@ -32,6 +32,14 @@ class TestSilkGuardServer(unittest.TestCase):
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+        self.assertEqual(
+            headers.get("Content-Security-Policy"),
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+        )
+        self.assertEqual(
+            headers.get("Permissions-Policy"),
+            "camera=(self), microphone=(), geolocation=(), payment=()",
+        )
 
     def test_health_endpoint(self):
         with urllib.request.urlopen(f"{self.base_url}/health") as resp:
@@ -51,6 +59,11 @@ class TestSilkGuardServer(unittest.TestCase):
             self._assert_security_headers(resp.headers)
             body = resp.read().decode("utf-8")
             self.assertIn("SilkGuard", body)
+            self.assertIn(
+                '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: blob:; media-src \'self\' blob:; connect-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'self\'">',
+                body,
+            )
+            self.assertNotIn("frame-ancestors", body)
 
     def test_static_assets_cached_public_max_age(self):
         for asset in ("/css/styles.css", "/js/app.js", "/favicon.svg"):
