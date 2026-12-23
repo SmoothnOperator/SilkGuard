@@ -2,6 +2,91 @@
 // Dedicated Mulberry Leaf (Morus alba) Virtual Lab & Prototype Workbench
 
 // 1. Embedded Data Fallbacks (Ensures 100% offline functionality)
+const ALLOWED_UPLOAD_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeCsvCell(val) {
+  let str = val === null || val === undefined ? '' : String(val);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = "'" + str;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+function validateUploadFile(file) {
+  if (!file) {
+    return { valid: false, error: 'No file selected. Please choose a JPEG, PNG, or WebP leaf image.' };
+  }
+  if (!ALLOWED_UPLOAD_MIMES.includes(file.type)) {
+    return {
+      valid: false,
+      error: `Unsupported file type (${file.type || 'unknown'}). Please upload a JPEG, PNG, or WebP image.`
+    };
+  }
+  if (typeof file.size === 'number' && file.size > MAX_UPLOAD_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+    return {
+      valid: false,
+      error: `File size (${sizeMb} MB) exceeds the 10 MB maximum limit.`
+    };
+  }
+  return { valid: true };
+}
+
+function getLeafSafetyMeta(leaf) {
+  const safeObj = leaf || {};
+  const isSafe = safeObj.feeding_clearance === true || safeObj.safe === true || safeObj.class === 'healthy';
+  const recQ = (typeof RECOMMENDATIONS !== 'undefined' && RECOMMENDATIONS[safeObj.class]?.en?.quarantine_days) || 12;
+  const quarantineDays = isSafe ? 0 : (safeObj.quarantine_days || recQ);
+  const moisture = safeObj.moisture_pct ?? safeObj.moisture ?? 74.5;
+  const protein = safeObj.protein_pct ?? safeObj.crude_protein ?? 23.2;
+  return { isSafe, quarantineDays, moisture, protein };
+}
+
+function showUploadNotice(message, isError = true) {
+  const dropzone = document.getElementById('leaf-dropzone');
+  if (!dropzone) return;
+  let notice = document.getElementById('upload-validation-notice');
+  if (!notice) {
+    notice = document.createElement('div');
+    notice.id = 'upload-validation-notice';
+    notice.setAttribute('role', 'alert');
+    notice.style.marginTop = '10px';
+    notice.style.padding = '10px 14px';
+    notice.style.borderRadius = '8px';
+    notice.style.fontSize = '0.84rem';
+    notice.style.fontWeight = '600';
+    dropzone.insertAdjacentElement('afterend', notice);
+  }
+  if (message) {
+    notice.textContent = message;
+    notice.style.display = 'block';
+    notice.style.background = isError ? 'rgba(220, 38, 38, 0.12)' : 'rgba(16, 185, 129, 0.12)';
+    notice.style.border = isError ? '1px solid rgba(220, 38, 38, 0.45)' : '1px solid rgba(16, 185, 129, 0.45)';
+    notice.style.color = isError ? '#dc2626' : '#059669';
+  } else {
+    notice.textContent = '';
+    notice.style.display = 'none';
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.escapeHtml = escapeHtml;
+  window.escapeCsvCell = escapeCsvCell;
+  window.validateUploadFile = validateUploadFile;
+  window.getLeafSafetyMeta = getLeafSafetyMeta;
+}
+
 const EMBEDDED_MANIFEST = [
   {
     "id": "healthy_lab_01", "filename": "healthy_lab_01.jpg", "filepath": "assets/images/leaves/healthy_lab_01.jpg",
@@ -943,50 +1028,56 @@ function renderLeafGallery() {
     const subTitle = isKn ? leaf.class_display_en : leaf.class_display_kn;
     const desc = isKn ? leaf.specimen_desc_kn : leaf.specimen_desc_en;
     const safetyText = isKn ? leaf.silkworm_safety_kn : leaf.silkworm_safety;
+    const { isSafe, moisture, protein } = getLeafSafetyMeta(leaf);
+    const safeLighting = (leaf.lighting || 'Standardized D65').split('(')[0];
     
     card.innerHTML = `
       <div class="leaf-img-wrapper">
-        <span class="${badgeClass}">${badgeText}</span>
-        <img src="${leaf.filepath}" alt="${leaf.class_display_en}" loading="lazy">
+        <span class="${badgeClass}">${escapeHtml(badgeText)}</span>
+        <img src="${escapeHtml(leaf.filepath)}" alt="${escapeHtml(leaf.class_display_en)}" loading="lazy">
       </div>
       <div class="leaf-card-content">
         <div class="leaf-class-title">
-          <span>${title}</span>
-          <span style="font-size: 0.78rem; color: #059669;">${subTitle}</span>
+          <span>${escapeHtml(title)}</span>
+          <span style="font-size: 0.78rem; color: #059669;">${escapeHtml(subTitle)}</span>
         </div>
-        <div class="leaf-pathogen">${leaf.pathogen}</div>
-        <p style="font-size:0.75rem; color:#475569; margin-bottom:10px; line-height:1.4;">${desc}</p>
+        <div class="leaf-pathogen">${escapeHtml(leaf.pathogen)}</div>
+        <p style="font-size:0.75rem; color:#475569; margin-bottom:10px; line-height:1.4;">${escapeHtml(desc)}</p>
         
         <div class="leaf-bio-stats">
           <div class="bio-stat-item">
             <span>${isKn ? 'ಎಲೆಯ ತೇವಾಂಶ:' : 'Leaf Moisture:'}</span>
-            <strong>${leaf.moisture_pct}%</strong>
+            <strong>${escapeHtml(moisture)}%</strong>
           </div>
           <div class="bio-stat-item">
             <span>${isKn ? 'ಪ್ರೋಟೀನ್ ಪ್ರಮಾಣ:' : 'Crude Protein:'}</span>
-            <strong>${leaf.protein_pct}%</strong>
+            <strong>${escapeHtml(protein)}%</strong>
           </div>
           <div class="bio-stat-item">
             <span>${isKn ? 'ಬೆಳಕಿನ ಪರಿಸ್ಥಿತಿ:' : 'Lighting Domain:'}</span>
-            <strong style="font-size:0.7rem">${leaf.lighting.split('(')[0]}</strong>
+            <strong style="font-size:0.7rem">${escapeHtml(safeLighting)}</strong>
           </div>
           <div class="bio-stat-item">
             <span>${isKn ? 'ಡೇಟಾ ವಿಭಾಗ:' : 'Dataset Split:'}</span>
-            <strong style="text-transform:uppercase">${leaf.split}</strong>
+            <strong style="text-transform:uppercase">${escapeHtml(leaf.split)}</strong>
           </div>
         </div>
         
-        <div class="safety-indicator ${leaf.feeding_clearance ? 'safe' : 'danger'}">
-          <span>${leaf.feeding_clearance ? '✓' : '⚠'}</span>
-          <span>${safetyText}</span>
+        <div class="safety-indicator ${isSafe ? 'safe' : 'danger'}">
+          <span>${isSafe ? '✓' : '⚠'}</span>
+          <span>${escapeHtml(safetyText)}</span>
         </div>
         
         <div class="leaf-card-actions">
-          <button class="btn btn-primary btn-sm" onclick="sendToScanner('${leaf.id}')">${isKn ? 'ಎಐ ಸ್ಕ್ಯಾನರ್‌ಗೆ ಕಳುಹಿಸಿ' : 'Test in AI Scanner'}</button>
-          <button class="btn btn-outline btn-sm" onclick="sendToAugmenter('${leaf.id}')">${isKn ? 'ಆಗ್ಮೆಂಟ್ ಮಾಡಿ' : 'Augment'}</button>
+          <button class="btn btn-primary btn-sm js-send-scanner">${isKn ? 'ಎಐ ಸ್ಕ್ಯಾನರ್‌ಗೆ ಕಳುಹಿಸಿ' : 'Test in AI Scanner'}</button>
+          <button class="btn btn-outline btn-sm js-send-augmenter">${isKn ? 'ಆಗ್ಮೆಂಟ್ ಮಾಡಿ' : 'Augment'}</button>
         </div>
       </div>
     `;
+    const scanBtn = card.querySelector('.js-send-scanner');
+    const augBtn = card.querySelector('.js-send-augmenter');
+    if (scanBtn) scanBtn.addEventListener('click', () => sendToScanner(leaf.id));
+    if (augBtn) augBtn.addEventListener('click', () => sendToAugmenter(leaf.id));
     grid.appendChild(card);
   });
   
@@ -1863,7 +1954,7 @@ function setupDropzone() {
   });
   
   dropzone.addEventListener('dragleave', () => {
-    dropzone.classList.remove('dragleave');
+    dropzone.classList.remove('dragover');
   });
   
   dropzone.addEventListener('drop', (e) => {
@@ -1890,14 +1981,34 @@ function setupDropzone() {
 }
 
 function handleUserUploadedFile(file) {
+  const validation = validateUploadFile(file);
+  if (!validation.valid) {
+    console.warn('Upload rejected:', validation.error);
+    showUploadNotice(validation.error, true);
+    return;
+  }
+  showUploadNotice('', false);
+
   const reader = new FileReader();
+  reader.onerror = () => {
+    console.error('FileReader error while reading uploaded image:', reader.error);
+    showUploadNotice('Failed to read the selected image file. Please try another photo.', true);
+  };
   reader.onload = (e) => {
     const img = new Image();
+    img.onerror = () => {
+      console.error('Image decode error for uploaded file:', file.name);
+      showUploadNotice('The selected file could not be decoded as a valid image.', true);
+    };
     img.onload = () => {
       const canvas = document.createElement('canvas');
       canvas.width = 600;
       canvas.height = 600;
       const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        showUploadNotice('Canvas 2D context is unavailable in this browser.', true);
+        return;
+      }
       const size = Math.min(img.width, img.height);
       const sx = (img.width - size) / 2;
       const sy = (img.height - size) / 2;
@@ -2041,16 +2152,17 @@ function loadLeafForPipelineAug(leaf) {
   const proteinEl = document.getElementById('pipe-stat-protein');
   const cocoonEl = document.getElementById('pipe-stat-cocoon');
   const quarantineEl = document.getElementById('pipe-stat-quarantine');
+  const { isSafe, quarantineDays, moisture, protein } = getLeafSafetyMeta(leaf);
 
-  if (moistureEl) moistureEl.textContent = `${leaf.moisture_pct}%`;
-  if (proteinEl) proteinEl.textContent = `${leaf.protein_pct}%`;
+  if (moistureEl) moistureEl.textContent = `${moisture}%`;
+  if (proteinEl) proteinEl.textContent = `${protein}%`;
   if (cocoonEl) {
-    cocoonEl.textContent = leaf.safe ? 'Normal (22.8%)' : 'Severely Reduced (-50%)';
-    cocoonEl.className = leaf.safe ? 'p-stat-val text-green' : 'p-stat-val text-red';
+    cocoonEl.textContent = isSafe ? 'Normal (22.8%)' : 'Severely Reduced (-50%)';
+    cocoonEl.className = isSafe ? 'p-stat-val text-green' : 'p-stat-val text-red';
   }
   if (quarantineEl) {
-    quarantineEl.textContent = leaf.safe ? '0 Days (Safe)' : `${leaf.quarantine_days || 12} Days Required`;
-    quarantineEl.className = leaf.safe ? 'p-stat-val text-green' : 'p-stat-val text-red';
+    quarantineEl.textContent = isSafe ? '0 Days (Safe)' : `${quarantineDays} Days Required`;
+    quarantineEl.className = isSafe ? 'p-stat-val text-green' : 'p-stat-val text-red';
   }
 
   // Highlight active in scroll list
@@ -2165,18 +2277,20 @@ function renderPipelineDatasetScroll(filterClass) {
       badgeText = isKn ? 'ಚುಕ್ಕೆ ರೋಗ' : 'Spot';
     }
 
+    const { isSafe, quarantineDays, moisture, protein } = getLeafSafetyMeta(leaf);
+
     item.innerHTML = `
-      <img src="${leaf.filepath}" alt="${leaf.id}" class="pipe-specimen-thumb" onerror="this.src='assets/images/leaves/healthy_lab_01.jpg'">
+      <img src="${escapeHtml(leaf.filepath)}" alt="${escapeHtml(leaf.id)}" class="pipe-specimen-thumb" onerror="this.src='assets/images/leaves/healthy_lab_01.jpg'">
       <div class="pipe-specimen-info">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <div class="pipe-specimen-title">${leaf.id.replace('.jpg', '')}</div>
-          <span class="badge-mini ${badgeClass}">${badgeText}</span>
+          <div class="pipe-specimen-title">${escapeHtml(leaf.id.replace('.jpg', ''))}</div>
+          <span class="badge-mini ${badgeClass}">${escapeHtml(badgeText)}</span>
         </div>
-        <div class="pipe-specimen-meta">${leaf.pathogen || 'Morus alba L. cv. V1'}</div>
+        <div class="pipe-specimen-meta">${escapeHtml(leaf.pathogen || 'Morus alba L. cv. V1')}</div>
         <div class="pipe-specimen-stats-row">
-          <span>💧 ${leaf.moisture_pct}%</span>
-          <span>🥩 ${leaf.protein_pct}%</span>
-          <span>🛡️ ${leaf.safe ? (isKn ? 'ಸುರಕ್ಷಿತ' : 'Safe') : (isKn ? `${leaf.quarantine_days} ದಿನ` : `${leaf.quarantine_days}d Quarant.`)}</span>
+          <span>💧 ${escapeHtml(moisture)}%</span>
+          <span>🥩 ${escapeHtml(protein)}%</span>
+          <span>🛡️ ${isSafe ? (isKn ? 'ಸುರಕ್ಷಿತ' : 'Safe') : (isKn ? `${quarantineDays} ದಿನ` : `${quarantineDays}d Quarant.`)}</span>
         </div>
       </div>
     `;
@@ -2261,16 +2375,16 @@ function updateTask3SpecimenDisplay(leaf) {
     subEl.textContent = `Specimen ID: ${leaf.id} • Pathogen: ${leaf.pathogen || 'None'} • Domain: ${domainStr}`;
   }
 
-  if (moistureEl) moistureEl.textContent = `${leaf.moisture_pct}%`;
-  if (proteinEl) proteinEl.textContent = `${leaf.protein_pct}%`;
+  const { isSafe, quarantineDays, moisture, protein } = getLeafSafetyMeta(leaf);
+  if (moistureEl) moistureEl.textContent = `${moisture}%`;
+  if (proteinEl) proteinEl.textContent = `${protein}%`;
 
   if (safetyEl) {
-    if (leaf.safe) {
+    if (isSafe) {
       safetyEl.textContent = isKn ? 'ಅನುಮೋದಿಸಲಾಗಿದೆ (ಸುರಕ್ಷಿತ)' : 'Approved (Safe for Feeding)';
       safetyEl.style.color = '#059669';
     } else {
-      const qDays = leaf.quarantine_days || 12;
-      safetyEl.textContent = isKn ? `ನಿಷೇಧಿಸಲಾಗಿದೆ (${qDays} ದಿನ ನಿರೀಕ್ಷಣಾ ಅವಧಿ)` : `Prohibited (${qDays}d Quarantine)`;
+      safetyEl.textContent = isKn ? `ನಿಷೇಧಿಸಲಾಗಿದೆ (${quarantineDays} ದಿನ ನಿರೀಕ್ಷಣಾ ಅವಧಿ)` : `Prohibited (${quarantineDays}d Quarantine)`;
       safetyEl.style.color = '#dc2626';
     }
   }
@@ -3298,7 +3412,20 @@ function downloadDatasetManifest(format) {
   } else {
     let csv = "id,filename,class,class_display_en,class_display_kn,pathogen,domain,split,moisture_pct,protein_pct,silkworm_safety\n";
     appState.dataset.forEach(item => {
-      csv += `"${item.id}","${item.filename}","${item.class}","${item.class_display_en}","${item.class_display_kn}","${item.pathogen}","${item.domain}","${item.split}",${item.moisture_pct},${item.protein_pct},"${item.silkworm_safety}"\n`;
+      const cells = [
+        item.id,
+        item.filename,
+        item.class,
+        item.class_display_en,
+        item.class_display_kn,
+        item.pathogen,
+        item.domain,
+        item.split,
+        item.moisture_pct,
+        item.protein_pct,
+        item.silkworm_safety
+      ].map(escapeCsvCell);
+      csv += cells.join(",") + "\n";
     });
     const dataStr = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
     downloadFile(dataStr, "silkguard_mulberry_leaf_dataset.csv");
@@ -3315,13 +3442,13 @@ function renderLiveReportDocument(lang = currentReportLang) {
 
   const leaf = appState.selectedLeaf || appState.dataset[0] || {
     id: 'healthy_lab_01.jpg',
-    name: 'Healthy Morus alba (V1)',
+    class_display_en: 'Healthy Morus alba (V1)',
+    class_display_kn: 'ಆರೋಗ್ಯಕರ ಹಿಪ್ಪುನೇರಳೆ ಎಲೆ (ವಿ-1)',
     class: 'healthy',
     pathogen: 'None (Healthy)',
-    safe: true,
-    quarantine_days: 0,
-    moisture: 74.5,
-    crude_protein: 23.2,
+    feeding_clearance: true,
+    moisture_pct: 74.5,
+    protein_pct: 23.2,
     domain: 'Studio Lab Benchmark',
     lighting: 'D65 Studio (6500K)'
   };
@@ -3330,16 +3457,19 @@ function renderLiveReportDocument(lang = currentReportLang) {
   const now = new Date().toLocaleDateString(isKn ? 'kn-IN' : 'en-IN', {
     year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
   });
-  const docId = `SG-JU-2026-${leaf.id.replace('.jpg', '').toUpperCase()}`;
+  const safeId = escapeHtml(leaf.id || 'healthy_lab_01');
+  const docId = `SG-JU-2026-${escapeHtml((leaf.id || 'healthy_lab_01').replace('.jpg', '').toUpperCase())}`;
   const leafImgSrc = leaf.filepath || (leaf.filename ? `assets/images/leaves/${leaf.filename}` : `assets/images/leaves/${(leaf.id && leaf.id.endsWith('.jpg')) ? leaf.id : `${leaf.id || 'leaf_spot_lab_01'}.jpg`}`);
-  const leafMoistureVal = leaf.moisture_pct || leaf.moisture || 74.5;
-  const leafProteinVal = leaf.protein_pct || leaf.crude_protein || 23.2;
-  const isSafe = leaf.safe;
+  const { isSafe, quarantineDays, moisture: leafMoistureVal, protein: leafProteinVal } = getLeafSafetyMeta(leaf);
+  const leafDisplayName = escapeHtml((isKn ? leaf.class_display_kn : leaf.class_display_en) || leaf.name || leaf.id);
+  const leafDomain = escapeHtml(leaf.domain || (isKn ? 'ಲ್ಯಾಬ್ ಬೆಂಚ್‌ಮಾರ್ಕ್' : 'Laboratory Benchmark'));
+  const leafPathogen = escapeHtml(leaf.pathogen || (isKn ? 'ಯಾವುದೂ ಇಲ್ಲ (ಆರೋಗ್ಯಕರ)' : 'None (Healthy Morus alba)'));
+  const safeImgSrc = escapeHtml(leafImgSrc);
 
   if (isKn) {
     const safetyBadge = isSafe 
       ? '<span class="rep-badge-pill" style="background:#059669; color:#fff;">✓ ಅನುಮೋದಿಸಲಾಗಿದೆ (ತಿನ್ನಿಸಲು ಸಂಪೂರ್ಣ ಸುರಕ್ಷಿತ)</span>' 
-      : `<span class="rep-badge-pill" style="background:#dc2626; color:#fff;">⚠️ ನಿಷೇಧಿಸಲಾಗಿದೆ (${leaf.quarantine_days || 12} ದಿನಗಳ ಕ್ವಾರಂಟೈನ್ ಅಗತ್ಯ)</span>`;
+      : `<span class="rep-badge-pill" style="background:#dc2626; color:#fff;">⚠️ ನಿಷೇಧಿಸಲಾಗಿದೆ (${quarantineDays} ದಿನಗಳ ಕ್ವಾರಂಟೈನ್ ಅಗತ್ಯ)</span>`;
 
     container.innerHTML = `
       <div class="academic-header">
@@ -3359,8 +3489,8 @@ function renderLiveReportDocument(lang = currentReportLang) {
         </div>
         <div class="sub-header-row">
           <span>ದಾಖಲೆ ಸಂಖ್ಯೆ: <strong>${docId}</strong></span>
-          <span>ಮಾದರಿ ID: <strong>${leaf.id}</strong></span>
-          <span>ದಿನಾಂಕ: <strong>${now}</strong></span>
+          <span>ಮಾದರಿ ID: <strong>${safeId}</strong></span>
+          <span>ದಿನಾಂಕ: <strong>${escapeHtml(now)}</strong></span>
           <span>ತಂಡ: <strong>ಸಿಲ್ಕ್‌ಗಾರ್ಡ್ ಸಂಶೋಧನಾ ತಂಡ (ಗುಂಪು 5)</strong></span>
         </div>
       </div>
@@ -3378,19 +3508,19 @@ function renderLiveReportDocument(lang = currentReportLang) {
       <!-- ವಿಭಾಗ ೧ -->
       <div class="academic-sec-title">
         <span>ಭಾಗ ೧: ಸಕ್ರಿಯ ಮಾದರಿಯ ಜೈವಿಕ & ಪೋಷಕಾಂಶ ಸ್ಥಿತಿ (Active Specimen Clinical Profile)</span>
-        <span style="font-size:0.72rem; font-family:var(--font-mono); color:var(--text-muted);">${leaf.id}</span>
+        <span style="font-size:0.72rem; font-family:var(--font-mono); color:var(--text-muted);">${safeId}</span>
       </div>
       <div style="display:flex; gap:16px; align-items:flex-start; margin-bottom:14px; flex-wrap:wrap;">
         <div class="report-specimen-photo-wrap" style="width:110px; height:110px; border-radius:6px; overflow:hidden; border:2px solid #cbd5e1; flex-shrink:0; background:#f8fafc;">
-          <img id="report-specimen-img" src="${leafImgSrc}" alt="${leaf.name || leaf.id}" onerror="this.onerror=null; this.src='assets/images/leaves/leaf_spot_lab_01.jpg';" style="width:100%; height:100%; object-fit:cover; display:block;">
+          <img id="report-specimen-img" src="${safeImgSrc}" alt="${leafDisplayName}" onerror="this.onerror=null; this.src='assets/images/leaves/leaf_spot_lab_01.jpg';" style="width:100%; height:100%; object-fit:cover; display:block;">
         </div>
         <div style="flex:1; min-width:260px;">
           <table class="cm-table" style="width:100%; font-size:0.78rem; text-align:left; margin:0;">
             <tbody>
-              <tr><td style="width:36%;"><strong>ಪರೀಕ್ಷಿತ ತಳಿ / ಮಾದರಿ:</strong></td><td>${leaf.name || leaf.id} (${leaf.domain || 'ಲ್ಯಾಬ್ ಬೆಂಚ್‌ಮಾರ್ಕ್'})</td></tr>
-              <tr><td><strong>ರೋಗಕಾರಕ ಶಿಲೀಂಧ್ರ:</strong></td><td><strong style="color:${isSafe ? '#10b981' : '#ef4444'};">${leaf.pathogen || 'ಯಾವುದೂ ಇಲ್ಲ (ಆರೋಗ್ಯಕರ)'}</strong></td></tr>
-              <tr><td><strong>ಎಲೆಯ ತೇವಾಂಶ (Moisture):</strong></td><td><strong>${leaf.moisture || 74.5}%</strong> (ಶಿಫಾರಸು: ≥ 70.0% • ಸ್ಥಿತಿ: ${leaf.moisture >= 70 ? 'ಉತ್ತಮ' : 'ತೇವಾಂಶ ಕೊರತೆ'})</td></tr>
-              <tr><td><strong>ನೈಸರ್ಗಿಕ ಪ್ರೋಟೀನ್ (Protein):</strong></td><td><strong>${leaf.crude_protein || 23.2}%</strong> (ಶಿಫಾರಸು: ≥ 20.0% • ಸ್ಥಿತಿ: ${leaf.crude_protein >= 20 ? 'ಸಮೃದ್ಧ' : 'ಪ್ರೋಟೀನ್ ಕೊರತೆ'})</td></tr>
+              <tr><td style="width:36%;"><strong>ಪರೀಕ್ಷಿತ ತಳಿ / ಮಾದರಿ:</strong></td><td>${leafDisplayName} (${leafDomain})</td></tr>
+              <tr><td><strong>ರೋಗಕಾರಕ ಶಿಲೀಂಧ್ರ:</strong></td><td><strong style="color:${isSafe ? '#10b981' : '#ef4444'};">${leafPathogen}</strong></td></tr>
+              <tr><td><strong>ಎಲೆಯ ತೇವಾಂಶ (Moisture):</strong></td><td><strong>${escapeHtml(leafMoistureVal)}%</strong> (ಶಿಫಾರಸು: ≥ 70.0% • ಸ್ಥಿತಿ: ${leafMoistureVal >= 70 ? 'ಉತ್ತಮ' : 'ತೇವಾಂಶ ಕೊರತೆ'})</td></tr>
+              <tr><td><strong>ನೈಸರ್ಗಿಕ ಪ್ರೋಟೀನ್ (Protein):</strong></td><td><strong>${escapeHtml(leafProteinVal)}%</strong> (ಶಿಫಾರಸು: ≥ 20.0% • ಸ್ಥಿತಿ: ${leafProteinVal >= 20 ? 'ಸಮೃದ್ಧ' : 'ಪ್ರೋಟೀನ್ ಕೊರತೆ'})</td></tr>
               <tr><td><strong>ರೇಷ್ಮೆಹುಳು ಆಹಾರ ಸುರಕ್ಷತೆ:</strong></td><td>${safetyBadge}</td></tr>
             </tbody>
           </table>
@@ -3461,7 +3591,7 @@ function renderLiveReportDocument(lang = currentReportLang) {
   } else {
     const safetyBadge = isSafe 
       ? '<span class="rep-badge-pill" style="background:#059669; color:#fff;">✓ APPROVED (SAFE TO FEED)</span>' 
-      : `<span class="rep-badge-pill" style="background:#dc2626; color:#fff;">⚠️ PROHIBITED (${leaf.quarantine_days || 12}-DAY MANDATORY QUARANTINE)</span>`;
+      : `<span class="rep-badge-pill" style="background:#dc2626; color:#fff;">⚠️ PROHIBITED (${quarantineDays}-DAY MANDATORY QUARANTINE)</span>`;
 
     container.innerHTML = `
       <div class="academic-header">
@@ -3481,8 +3611,8 @@ function renderLiveReportDocument(lang = currentReportLang) {
         </div>
         <div class="sub-header-row">
           <span>Document Ref: <strong>${docId}</strong></span>
-          <span>Specimen ID: <strong>${leaf.id}</strong></span>
-          <span>Date of Evaluation: <strong>${now}</strong></span>
+          <span>Specimen ID: <strong>${safeId}</strong></span>
+          <span>Date of Evaluation: <strong>${escapeHtml(now)}</strong></span>
           <span>Investigator: <strong>Team SilkGuard (Group 5)</strong></span>
         </div>
       </div>
@@ -3500,19 +3630,19 @@ function renderLiveReportDocument(lang = currentReportLang) {
       <!-- Section I -->
       <div class="academic-sec-title">
         <span>SECTION I: Active Specimen Clinical & Biochemical Profile</span>
-        <span style="font-size:0.72rem; font-family:var(--font-mono); color:var(--text-muted);">${leaf.id}</span>
+        <span style="font-size:0.72rem; font-family:var(--font-mono); color:var(--text-muted);">${safeId}</span>
       </div>
       <div style="display:flex; gap:16px; align-items:flex-start; margin-bottom:14px; flex-wrap:wrap;">
         <div class="report-specimen-photo-wrap" style="width:110px; height:110px; border-radius:6px; overflow:hidden; border:2px solid #cbd5e1; flex-shrink:0; background:#f8fafc;">
-          <img id="report-specimen-img" src="${leafImgSrc}" alt="${leaf.name || leaf.id}" onerror="this.onerror=null; this.src='assets/images/leaves/leaf_spot_lab_01.jpg';" style="width:100%; height:100%; object-fit:cover; display:block;">
+          <img id="report-specimen-img" src="${safeImgSrc}" alt="${leafDisplayName}" onerror="this.onerror=null; this.src='assets/images/leaves/leaf_spot_lab_01.jpg';" style="width:100%; height:100%; object-fit:cover; display:block;">
         </div>
         <div style="flex:1; min-width:260px;">
           <table class="cm-table" style="width:100%; font-size:0.78rem; text-align:left; margin:0;">
             <tbody>
-              <tr><td style="width:36%;"><strong>Specimen Taxonomy:</strong></td><td>${leaf.name || leaf.id} (${leaf.domain || 'Laboratory Benchmark'})</td></tr>
-              <tr><td><strong>Identified Pathogen:</strong></td><td><strong style="color:${isSafe ? '#10b981' : '#ef4444'};">${leaf.pathogen || 'None (Healthy Morus alba)'}</strong></td></tr>
-              <tr><td><strong>Foliar Moisture Content:</strong></td><td><strong>${leaf.moisture || 74.5}%</strong> (Recommended: ≥ 70.0% • Status: ${leaf.moisture >= 70 ? 'Optimal Turgor' : 'Turgor Collapse Hazard'})</td></tr>
-              <tr><td><strong>Crude Protein Content:</strong></td><td><strong>${leaf.crude_protein || 23.2}%</strong> (Recommended: ≥ 20.0% • Status: ${leaf.crude_protein >= 20 ? 'Optimal Fibroin Yield' : 'Critical Protein Deficit'})</td></tr>
+              <tr><td style="width:36%;"><strong>Specimen Taxonomy:</strong></td><td>${leafDisplayName} (${leafDomain})</td></tr>
+              <tr><td><strong>Identified Pathogen:</strong></td><td><strong style="color:${isSafe ? '#10b981' : '#ef4444'};">${leafPathogen}</strong></td></tr>
+              <tr><td><strong>Foliar Moisture Content:</strong></td><td><strong>${escapeHtml(leafMoistureVal)}%</strong> (Recommended: ≥ 70.0% • Status: ${leafMoistureVal >= 70 ? 'Optimal Turgor' : 'Turgor Collapse Hazard'})</td></tr>
+              <tr><td><strong>Crude Protein Content:</strong></td><td><strong>${escapeHtml(leafProteinVal)}%</strong> (Recommended: ≥ 20.0% • Status: ${leafProteinVal >= 20 ? 'Optimal Fibroin Yield' : 'Critical Protein Deficit'})</td></tr>
               <tr><td><strong>Bombyx mori Clearance:</strong></td><td>${safetyBadge}</td></tr>
             </tbody>
           </table>
@@ -3678,14 +3808,28 @@ function copyReportToClipboard() {
   const container = document.getElementById('live-report-document-sheet');
   if (!container) return;
   const text = container.innerText;
-  navigator.clipboard.writeText(text).then(() => {
-    const btn = document.getElementById('btn-copy-rep');
-    if (btn) {
-      const orig = btn.innerHTML;
-      btn.innerHTML = '✓ Copied!';
-      setTimeout(() => { btn.innerHTML = orig; }, 2000);
-    }
-  });
+  const btn = document.getElementById('btn-copy-rep');
+  const setTempLabel = (label) => {
+    if (!btn) return;
+    const orig = btn.innerHTML;
+    btn.innerHTML = label;
+    setTimeout(() => { btn.innerHTML = orig; }, 2000);
+  };
+
+  if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+    console.warn('Clipboard API unavailable in this browser context.');
+    setTempLabel('✗ Clipboard Unavailable');
+    return;
+  }
+
+  navigator.clipboard.writeText(text)
+    .then(() => {
+      setTempLabel('✓ Copied!');
+    })
+    .catch((err) => {
+      console.warn('Failed to copy report to clipboard:', err);
+      setTempLabel('✗ Copy Failed');
+    });
 }
 
 function downloadReportDraft(lang = 'en') {
@@ -4236,7 +4380,12 @@ function resetFeedingTray() {
 // 9. Dark Mode Theme Controller
 // ============================================================================
 function initDarkMode() {
-  const saved = localStorage.getItem('silkguard_theme');
+  let saved = null;
+  try {
+    saved = localStorage.getItem('silkguard_theme');
+  } catch (err) {
+    console.warn('Unable to read silkguard_theme from localStorage:', err);
+  }
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const isDark = saved ? saved === 'dark' : prefersDark;
   setDarkMode(isDark);
@@ -4249,7 +4398,11 @@ function toggleDarkMode() {
 
 function setDarkMode(enableDark) {
   document.body.classList.toggle('dark-theme', enableDark);
-  localStorage.setItem('silkguard_theme', enableDark ? 'dark' : 'light');
+  try {
+    localStorage.setItem('silkguard_theme', enableDark ? 'dark' : 'light');
+  } catch (err) {
+    console.warn('Unable to save silkguard_theme to localStorage:', err);
+  }
   
   const icon = document.getElementById('theme-toggle-icon');
   const text = document.getElementById('theme-toggle-text');
